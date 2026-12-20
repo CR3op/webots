@@ -638,6 +638,7 @@ QMenu *WbMainWindow::createViewMenu() {
   menu->addSeparator();
 
   subMenu = menu->addMenu(tr("&Optional Rendering"));
+  subMenu->addAction(actionManager->action(WbAction::NAVIGATION_GIZMO));
   subMenu->addAction(actionManager->action(WbAction::COORDINATE_SYSTEM));
   subMenu->addAction(actionManager->action(WbAction::BOUNDING_OBJECT));
   subMenu->addAction(actionManager->action(WbAction::CONTACT_POINTS));
@@ -1049,6 +1050,7 @@ void WbMainWindow::closeEvent(QCloseEvent *event) {
   mSimulationView->view3D()->logWrenStatistics();
   mSimulationView->view3D()->cleanupOptionalRendering();
   mSimulationView->view3D()->cleanupFullScreenOverlay();
+  mSimulationView->view3D()->cleanupNavigationGizmo();
   mSimulationView->cleanup();
   WbClipboard::deleteInstance();
   WbVisualBoundingSphere::deleteInstance();

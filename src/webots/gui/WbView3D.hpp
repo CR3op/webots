@@ -49,6 +49,7 @@ class WbTouchSensor;
 class WbWheelEvent;
 class WbWrenPicker;
 class WbWrenFullScreenOverlay;
+class WbWrenNavigationGizmo;
 
 class WbView3D : public WbWrenWindow {
   Q_OBJECT;
@@ -75,6 +76,7 @@ public:
   void cleanupEvents();
   void cleanupOptionalRendering();
   void cleanupFullScreenOverlay();
+  void cleanupNavigationGizmo();
   void updateVirtualRealityHeadsetOverlay();
   void restoreOptionalRendering(const QStringList &enabledCenterOfMassNodeNames,
                                 const QStringList &enabledCenterOfBuoyancyNodeNames,
@@ -135,6 +137,11 @@ private:
   WbWrenFullScreenOverlay *mDisabledRenderingOverlay;
   WbWrenFullScreenOverlay *mLoadingWorldOverlay;
   WbWrenFullScreenOverlay *mVirtualRealityHeadsetOverlay;
+  WbWrenNavigationGizmo *mNavigationGizmo;
+  bool mNavigationGizmoVisible;
+  bool mDraggingNavigationGizmo;
+  int mPressedNavigationGizmoAxis;
+  QPoint mNavigationGizmoPressPos;
 
   WbContactPointsRepresentation *mContactPointsRepresentation;
   WbWrenRenderingContext *mWrenRenderingContext;
@@ -161,6 +168,7 @@ private:
   WbRobot *getCurrentRobot() const;
   void checkRendererCapabilities();
   static bool isContextMenuShortcut(const QMouseEvent *event);
+  static bool isBlenderMouseMode();
   void selectNode(const QMouseEvent *event);
 
   bool mPhysicsRefresh;
@@ -223,6 +231,7 @@ private slots:
   void setVirtualRealityHeadsetRightEyeView(bool enable);
   void setVirtualRealityHeadsetNoEyeView(bool enable);
   void setVirtualRealityHeadsetAntiAliasing(bool enable);
+  void setShowNavigationGizmo(bool show);
   void setShowCoordinateSystem(bool show);
   void setShowBoundingObjects(bool show);
   void setShowContactPoints(bool show);

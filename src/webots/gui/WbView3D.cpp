@@ -17,6 +17,7 @@
 #include "WbAbstractDragEvent.hpp"
 #include "WbAbstractPose.hpp"
 #include "WbActionManager.hpp"
+#include "WbBoundingSphere.hpp"
 #include "WbBox.hpp"
 #include "WbCamera.hpp"
 #include "WbCapsule.hpp"
@@ -66,6 +67,7 @@
 #include "WbWorldInfo.hpp"
 #include "WbWrenFullScreenOverlay.hpp"
 #include "WbWrenLabelOverlay.hpp"
+#include "WbWrenNavigationGizmo.hpp"
 #include "WbWrenOpenGlContext.hpp"
 #include "WbWrenPicker.hpp"
 #include "WbWrenRenderingContext.hpp"
@@ -100,6 +102,10 @@ WbView3D::WbView3D() :
   mDisabledRenderingOverlay(NULL),
   mLoadingWorldOverlay(NULL),
   mVirtualRealityHeadsetOverlay(NULL),
+  mNavigationGizmo(NULL),
+  mNavigationGizmoVisible(false),
+  mDraggingNavigationGizmo(false),
+  mPressedNavigationGizmoAxis(WbWrenNavigationGizmo::NONE),
   mContactPointsRepresentation(NULL),
   mWrenRenderingContext(NULL),
   mPhysicsRefresh(false),
@@ -225,6 +231,9 @@ WbView3D::WbView3D() :
     ->setChecked(prefs->value("View3d/hideAllDisplayOverlays", false).toBool());
   connect(actionManager->action(WbAction::HIDE_ALL_DISPLAY_OVERLAYS), &QAction::toggled, this,
           &WbView3D::setHideAllDisplayOverlays);
+  mNavigationGizmoVisible = prefs->value("View3d/showNavigationGizmo", true).toBool();
+  actionManager->action(WbAction::NAVIGATION_GIZMO)->setChecked(mNavigationGizmoVisible);
+  connect(actionManager->action(WbAction::NAVIGATION_GIZMO), &QAction::toggled, this, &WbView3D::setShowNavigationGizmo);
   // enable/disable shadows when preferences change
   connect(WbPreferences::instance(), &WbPreferences::changedByUser, this, &WbView3D::updateShadowState);
 }
@@ -298,6 +307,7 @@ void WbView3D::onSelectionChanged(WbAbstractPose *selectedPose) {
 
 WbView3D::~WbView3D() {
   cleanupFullScreenOverlay();
+  cleanupNavigationGizmo();
   cleanupPickers();
   cleanupOptionalRendering();
   WbWrenRenderingContext::cleanup();
@@ -666,6 +676,14 @@ void WbView3D::setProjectionMode(WrCameraProjectionMode mode, bool updatePerspec
   if (wr_gl_state_is_initialized())
     wr_camera_set_projection_mode(wr_viewport_get_camera(wr_scene_get_viewport(wr_scene_get_instance())), mProjectionMode);
 
+  renderLater();
+}
+
+void WbView3D::setShowNavigationGizmo(bool show) {
+  WbPreferences::instance()->setValue("View3d/showNavigationGizmo", show);
+  mNavigationGizmoVisible = show;
+  if (mNavigationGizmo)
+    mNavigationGizmo->setVisible(show);
   renderLater();
 }
 
@@ -1076,6 +1094,13 @@ void WbView3D::setWorld(WbSimulationWorld *w) {
   else
     showBlackRenderingOverlay();
 
+  if (!mNavigationGizmo) {
+    mNavigationGizmo = new WbWrenNavigationGizmo();
+    mNavigationGizmo->attachToViewport(wr_scene_get_viewport(wr_scene_get_instance()));
+  }
+  mNavigationGizmo->resize(width(), height());
+  mNavigationGizmo->setVisible(mNavigationGizmoVisible);
+
 #ifdef _WIN32
   // Creates the virtual reality headset overlay
   if (!mVirtualRealityHeadsetOverlay) {
@@ -1226,6 +1251,8 @@ void WbView3D::disableOptionalRenderingAndOverLays() {
   setHideAllCameraOverlays(true);
   setHideAllRangeFinderOverlays(true);
   setHideAllDisplayOverlays(true);
+  if (mNavigationGizmo)
+    mNavigationGizmo->setVisible(false);
 
   // Switch to perspective projection if necessary
   if (mWorld->viewpoint()->projectionMode() == WR_CAMERA_PROJECTION_MODE_ORTHOGRAPHIC)
@@ -1244,6 +1271,9 @@ void WbView3D::restoreOptionalRenderingAndOverLays() {
   setHideAllCameraOverlays(actionManager->action(WbAction::HIDE_ALL_CAMERA_OVERLAYS)->isChecked());
   setHideAllRangeFinderOverlays(actionManager->action(WbAction::HIDE_ALL_RANGE_FINDER_OVERLAYS)->isChecked());
   setHideAllDisplayOverlays(actionManager->action(WbAction::HIDE_ALL_DISPLAY_OVERLAYS)->isChecked());
+  mNavigationGizmoVisible = actionManager->action(WbAction::NAVIGATION_GIZMO)->isChecked();
+  if (mNavigationGizmo)
+    mNavigationGizmo->setVisible(mNavigationGizmoVisible);
 
   // Switch back to orthographic projection if necessary
   if (WbActionManager::instance()->action(WbAction::ORTHOGRAPHIC_PROJECTION)->isChecked())
@@ -1429,6 +1459,9 @@ void WbView3D::resizeWren(int width, int height) {
   if (mVirtualRealityHeadsetOverlay && mVirtualRealityHeadsetOverlay->isVisible())
     mVirtualRealityHeadsetOverlay->adjustSize();
 
+  if (mNavigationGizmo)
+    mNavigationGizmo->resize(width, height);
+
   if (!wr_gl_state_is_initialized())
     return;
 
@@ -1448,6 +1481,18 @@ void WbView3D::renderNow(bool culling, bool offScreen) {
 
   if (mWorld) {
     emit mainRenderingStarted(mPhysicsRefresh);
+    if (mNavigationGizmo) {
+      const bool gizmoAllowed = mNavigationGizmoVisible && !offScreen && !mScreenshotRequested &&
+                                (!mDisabledRenderingOverlay || !mDisabledRenderingOverlay->isVisible()) &&
+                                (!mLoadingWorldOverlay || !mLoadingWorldOverlay->isVisible())
+#ifdef _WIN32
+                                && !WbVirtualRealityHeadset::isInUse()
+#endif
+        ;
+      mNavigationGizmo->setVisible(gizmoAllowed);
+      if (gizmoAllowed)
+        mNavigationGizmo->update(mWorld->viewpoint()->orientation()->value(), width(), height());
+    }
 #ifdef _WIN32
     if (WbVirtualRealityHeadset::isInUse()) {
       WbVirtualRealityHeadset::instance()->updateOrientationAndPosition();
@@ -1463,6 +1508,16 @@ void WbView3D::renderNow(bool culling, bool offScreen) {
     } else
 #endif
       WbWrenWindow::renderNow(culling, offScreen);
+    if (mNavigationGizmo && (offScreen || mScreenshotRequested)) {
+      const bool restoreVisible = mNavigationGizmoVisible &&
+                                  (!mDisabledRenderingOverlay || !mDisabledRenderingOverlay->isVisible()) &&
+                                  (!mLoadingWorldOverlay || !mLoadingWorldOverlay->isVisible())
+#ifdef _WIN32
+                                  && !WbVirtualRealityHeadset::isInUse()
+#endif
+        ;
+      mNavigationGizmo->setVisible(restoreVisible);
+    }
     mLastRefreshTimer.start();
     emit mainRenderingEnded(mPhysicsRefresh);
 
@@ -1575,10 +1630,26 @@ void WbView3D::mousePressEvent(QMouseEvent *event) {
   delete mParentWidget->findChild<QMenu *>("ContextMenu");
 #endif
 
+  const QPoint &position = event->pos();
+
+  // Navigation gizmo takes priority over scene overlays and camera/object interactions.
+  if (mWorld && mNavigationGizmo && mNavigationGizmo->isVisible() &&
+      (event->button() == Qt::LeftButton || event->button() == Qt::RightButton) &&
+      mNavigationGizmo->contains(position.x(), position.y())) {
+    delete mMousePressTimer;
+    mMousePressTimer = NULL;
+    if (!mDisabledUserInteractionsMap.value(WbAction::LOCK_VIEWPOINT, false)) {
+      mPressedNavigationGizmoAxis = mNavigationGizmo->hitTestAxis(position.x(), position.y());
+      mNavigationGizmoPressPos = position;
+      mDraggingNavigationGizmo = true;
+      mLastMouseCursor = cursor();
+      setCursor(QCursor(Qt::ClosedHandCursor));
+    }
+    return;
+  }
+
   mMouseEventInitialized = true;
   updateMousesPosition(true, false);
-
-  const QPoint &position = event->pos();
 
   // Overlays come first - special case for overlay resize and close (resize has priority)
   bool displayOverlayClicked = false;
@@ -1623,8 +1694,8 @@ void WbView3D::mousePressEvent(QMouseEvent *event) {
 
   // if we didn't close an overlay perform double-click check as normal
   if ((event->buttons() == Qt::LeftButton) && mMousePressTimer) {
-    int delay = mMousePressTimer->elapsed();
-    if (delay < QApplication::doubleClickInterval()) {
+    const int delay = mMousePressTimer->elapsed();
+    if (delay < QApplication::doubleClickInterval() && (position - mMousePressPosition).manhattanLength() < 20) {
       delete mMousePressTimer;
       mMousePressTimer = NULL;
       mouseDoubleClick(event);
@@ -1704,6 +1775,8 @@ void WbView3D::mousePressEvent(QMouseEvent *event) {
 
 void WbView3D::leaveEvent(QEvent *event) {
   setCursor(QCursor(Qt::ArrowCursor));
+  if (mNavigationGizmo && mNavigationGizmo->setHovered(WbWrenNavigationGizmo::NONE, false))
+    renderLater();
   if (mWheel)
     cleanupWheel();
   cleanupCameraRecognizedObjectsOverlayIfNeeded();
@@ -1724,8 +1797,39 @@ void WbView3D::mouseMoveEvent(QMouseEvent *event) {
     return;
   }
 
+  // Orbit camera when dragging the navigation gizmo past a small click threshold.
+  if (mDraggingNavigationGizmo) {
+    if (!mDragKinematics && (position - mNavigationGizmoPressPos).manhattanLength() >= 4) {
+      WbVector3 center(0.0, 0.0, 0.0);
+      const WbNode *const selectedNode = reinterpret_cast<WbNode *>(WbSelection::instance()->selectedNode());
+      WbBoundingSphere *const boundingSphere = WbNodeUtilities::boundingSphereAncestor(selectedNode);
+      if (boundingSphere) {
+        double unused;
+        boundingSphere->computeSphereInGlobalCoordinates(center, unused);
+      }
+      mWorld->viewpoint()->storePickedCoordinates(center);
+      mDragKinematics = new WbRotateViewpointEvent(mNavigationGizmoPressPos, mWorld->viewpoint(), true);
+      mPressedNavigationGizmoAxis = WbWrenNavigationGizmo::NONE;
+    }
+    if (mDragKinematics) {
+      mDragKinematics->apply(position);
+      renderLater();
+    }
+    return;
+  }
+
   // Overlay management comes first
   if (event->buttons() == Qt::NoButton) {
+    if (mNavigationGizmo && mNavigationGizmo->isVisible() && mNavigationGizmo->contains(position.x(), position.y())) {
+      const WbWrenNavigationGizmo::Axis axis = mNavigationGizmo->hitTestAxis(position.x(), position.y());
+      if (mNavigationGizmo->setHovered(axis, true))
+        renderLater();
+      setCursor(QCursor(axis != WbWrenNavigationGizmo::NONE ? Qt::PointingHandCursor : Qt::OpenHandCursor));
+      mLastMouseCursor = cursor();
+      return;
+    } else if (mNavigationGizmo && mNavigationGizmo->setHovered(WbWrenNavigationGizmo::NONE, false))
+      renderLater();
+
     // no mouse button is pressed
     WbRenderingDevice *const renderingDevice = WbRenderingDevice::fromMousePosition(position.x(), position.y());
     if (renderingDevice && renderingDevice->overlay()) {
@@ -1929,18 +2033,16 @@ void WbView3D::mouseMoveEvent(QMouseEvent *event) {
     return;
   }
 
-  // Optional Blender-style viewpoint navigation (discussion #6966).
-  // When enabled, the middle mouse button drives the camera regardless of Shift/Ctrl
-  // modifiers, matching the Blender / FreeCAD industry convention:
-  //   middle drag       -> orbit (rotate viewpoint)
-  //   Shift+middle drag -> pan   (translate viewpoint)
-  //   Ctrl+middle drag  -> zoom  (zoom + rotate, since no zoom-only drag class exists)
-  // Left/right buttons keep their Webots semantics (selection, force/torque, Shift+left
-  // to move solids, etc.) so existing object-manipulation shortcuts are preserved.
-  const bool blenderMouseMode =
-    WbPreferences::instance()->value("View3d/mouseMode").toString().compare("blender", Qt::CaseInsensitive) == 0;
-  if (blenderMouseMode && (event->buttons() & Qt::MiddleButton) &&
-      !mDisabledUserInteractionsMap.value(WbAction::LOCK_VIEWPOINT, false)) {
+  // Optional Blender-style viewpoint navigation.
+  //   right drag          -> orbit (rotate viewpoint)
+  //   Shift+right drag    -> pan   (translate viewpoint)
+  //   left drag           -> pan   (translate viewpoint)
+  //   middle drag         -> orbit (Shift+middle = pan, Ctrl+middle = zoom + rotate)
+  //   left+right drag     -> zoom + rotate
+  // Shift+left stays solid move, Alt+left/right stays force/torque, and transform handles are handled above.
+  const bool blenderMouseMode = isBlenderMouseMode();
+  if (blenderMouseMode && !alt && !mDisabledUserInteractionsMap.value(WbAction::LOCK_VIEWPOINT, false)) {
+    const Qt::MouseButtons buttons = event->buttons();
     double distanceToPickPosition;
     if (mPicker->selectedId() != -1)
       distanceToPickPosition = (viewpoint->position()->value() - viewpoint->rotationCenter()).length();
@@ -1950,13 +2052,27 @@ void WbView3D::mouseMoveEvent(QMouseEvent *event) {
       distanceToPickPosition = 0.001;
     const double scale = distanceToPickPosition * 2 * tan(viewpoint->fieldOfView()->value() / 2) / std::max(width(), height());
 
-    if (event->modifiers() & Qt::ShiftModifier)
-      mDragKinematics = new WbTranslateViewpointEvent(position, viewpoint, scale);
-    else if (event->modifiers() & Qt::ControlModifier)
+    if (buttons & Qt::MiddleButton) {
+      if (shift)
+        mDragKinematics = new WbTranslateViewpointEvent(position, viewpoint, scale);
+      else if (event->modifiers() & Qt::ControlModifier)
+        mDragKinematics = new WbZoomAndRotateViewpointEvent(position, viewpoint, 5 * scale);
+      else
+        mDragKinematics = new WbRotateViewpointEvent(position, viewpoint, mPicker->selectedId() != -1);
+      return;
+    } else if (!shift && buttons == (Qt::LeftButton | Qt::RightButton)) {
       mDragKinematics = new WbZoomAndRotateViewpointEvent(position, viewpoint, 5 * scale);
-    else
-      mDragKinematics = new WbRotateViewpointEvent(position, viewpoint, mPicker->selectedId() != -1);
-    return;
+      return;
+    } else if (buttons == Qt::RightButton) {
+      if (shift)
+        mDragKinematics = new WbTranslateViewpointEvent(position, viewpoint, scale);
+      else
+        mDragKinematics = new WbRotateViewpointEvent(position, viewpoint, mPicker->selectedId() != -1);
+      return;
+    } else if (!shift && buttons == Qt::LeftButton) {
+      mDragKinematics = new WbTranslateViewpointEvent(position, viewpoint, scale);
+      return;
+    }
   }
 
   // Cases 1 SHIFT + CLICK
@@ -2097,6 +2213,25 @@ void WbView3D::mouseDoubleClick(QMouseEvent *event) {
     return;
 
   const bool picked = mPicker->pick(mousePosition.x(), mousePosition.y());
+  if (isBlenderMouseMode()) {
+    if (picked) {
+      const int id = mPicker->selectedId();
+      if (id == -1)
+        return;
+
+      emit mouseDoubleClicked(event);
+      mPickedMatter = WbNodeUtilities::findUpperMatter(WbNode::findNode(id));
+      selectNode(event);
+    } else {
+      mPickedMatter = NULL;
+      selectNode(event);
+    }
+    mPickedMatter = NULL;
+    mMouseEventInitialized = false;
+    renderLater();
+    return;
+  }
+
   if (picked) {
     const int id = mPicker->selectedId();
     if (id == -1)
@@ -2115,6 +2250,10 @@ void WbView3D::mouseDoubleClick(QMouseEvent *event) {
   }
 }
 
+bool WbView3D::isBlenderMouseMode() {
+  return WbPreferences::instance()->value("View3d/mouseMode").toString().compare("blender", Qt::CaseInsensitive) == 0;
+}
+
 bool WbView3D::isContextMenuShortcut(const QMouseEvent *event) {
 #ifdef __APPLE__
   return (event->button() == Qt::RightButton && event->modifiers() == Qt::NoModifier) ||
@@ -2128,6 +2267,30 @@ void WbView3D::mouseReleaseEvent(QMouseEvent *event) {
   WbWrenWindow::mouseReleaseEvent(event);
 
   mLastButtonState = event->buttons();
+
+  if (mDraggingNavigationGizmo) {
+    mDraggingNavigationGizmo = false;
+    delete mDragKinematics;
+    mDragKinematics = NULL;
+    if (mPressedNavigationGizmoAxis != WbWrenNavigationGizmo::NONE && mWorld &&
+        !mDisabledUserInteractionsMap.value(WbAction::LOCK_VIEWPOINT, false)) {
+      mWorld->viewpoint()->alignToAxis(
+        WbWrenNavigationGizmo::axisVector(static_cast<WbWrenNavigationGizmo::Axis>(mPressedNavigationGizmoAxis)));
+    }
+    mPressedNavigationGizmoAxis = WbWrenNavigationGizmo::NONE;
+    const QPoint &pos = event->pos();
+    if (mNavigationGizmo && mNavigationGizmo->isVisible() && mNavigationGizmo->contains(pos.x(), pos.y())) {
+      const WbWrenNavigationGizmo::Axis axis = mNavigationGizmo->hitTestAxis(pos.x(), pos.y());
+      mNavigationGizmo->setHovered(axis, true);
+      setCursor(QCursor(axis != WbWrenNavigationGizmo::NONE ? Qt::PointingHandCursor : Qt::OpenHandCursor));
+    } else {
+      if (mNavigationGizmo)
+        mNavigationGizmo->setHovered(WbWrenNavigationGizmo::NONE, false);
+      setCursor(QCursor(Qt::ArrowCursor));
+    }
+    renderLater();
+    return;
+  }
 
   if (!mMouseEventInitialized)
     // mouse press event handled by another widget
@@ -2188,14 +2351,18 @@ void WbView3D::mouseReleaseEvent(QMouseEvent *event) {
 
   renderLater();
 
-  if (wasNotInAnEvent)
-    selectNode(event);
-  else if (mMousePressTimer) {  // test if we did a quick button press and release, possibly moving only slightly the mouse
-    const int delay = mMousePressTimer->elapsed();
-    if (delay < QApplication::doubleClickInterval()) {  // the mouse button was released quickly after being pressed
-      const QPoint diff = mMousePressPosition - event->pos();
-      if (diff.manhattanLength() < 20)  // the mouse was moved by less than 20 pixels (determined empirically)
-        selectNode(event);
+  const bool skipBlenderLeftClickSelection =
+    isBlenderMouseMode() && event->button() == Qt::LeftButton && !isContextMenuShortcut(event);
+  if (!skipBlenderLeftClickSelection) {
+    if (wasNotInAnEvent)
+      selectNode(event);
+    else if (mMousePressTimer) {  // test if we did a quick button press and release, possibly moving only slightly the mouse
+      const int delay = mMousePressTimer->elapsed();
+      if (delay < QApplication::doubleClickInterval()) {  // the mouse button was released quickly after being pressed
+        const QPoint diff = mMousePressPosition - event->pos();
+        if (diff.manhattanLength() < 20)  // the mouse was moved by less than 20 pixels (determined empirically)
+          selectNode(event);
+      }
     }
   }
 
@@ -2379,6 +2546,9 @@ void WbView3D::cleanupCameraRecognizedObjectsOverlayIfNeeded() {
 }
 
 void WbView3D::cleanupDrags() {
+  mDraggingNavigationGizmo = false;
+  mPressedNavigationGizmoAxis = WbWrenNavigationGizmo::NONE;
+
   delete mDragOverlay;
   mDragOverlay = NULL;
 
@@ -2507,6 +2677,13 @@ void WbView3D::cleanupFullScreenOverlay() {
   mVirtualRealityHeadsetOverlay = NULL;
   delete mLoadingWorldOverlay;
   mLoadingWorldOverlay = NULL;
+}
+
+void WbView3D::cleanupNavigationGizmo() {
+  delete mNavigationGizmo;
+  mNavigationGizmo = NULL;
+  mDraggingNavigationGizmo = false;
+  mPressedNavigationGizmoAxis = WbWrenNavigationGizmo::NONE;
 }
 
 void WbView3D::updateVirtualRealityHeadsetOverlay() {

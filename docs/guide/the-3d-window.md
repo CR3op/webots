@@ -51,15 +51,23 @@ Hold the <kbd>ctrl</kbd> key down and press the mouse button to zoom in and out 
 #### Blender-style Mouse Mode
 
 Users coming from Blender, FreeCAD or similar 3D applications can switch the 3D viewport to a Blender-style navigation scheme via `Tools > Preferences > General`, field **Mouse mode**.
-When set to **Blender**, the middle mouse button drives the camera regardless of the modifier key:
+When set to **Blender**, viewport navigation and selection work as follows:
 
-- **Middle drag** rotates (orbits) the viewpoint.
-- <kbd>Shift</kbd> + **middle drag** translates (pans) the viewpoint.
-- <kbd>Ctrl</kbd> + **middle drag** zooms (combined with rotation around the viewing axis, since Webots does not yet have a pure zoom drag).
-- The **mouse wheel** alone still zooms in and out, in both modes.
+- **Right drag** rotates (orbits) the viewpoint.
+- <kbd>Shift</kbd> + **right drag** translates (pans) the viewpoint.
+- **Left drag** translates (pans) the viewpoint.
+- **Double-click** selects an object (or deselects when double-clicking the background).
+- **Middle drag** also rotates the viewpoint (<kbd>Shift</kbd> + **middle drag** pans, and <kbd>Ctrl</kbd> + **middle drag** zooms combined with rotation around the viewing axis).
+- The **mouse wheel** zooms in and out, and a quick **right-click** opens the context menu.
 
-The other shortcuts (<kbd>Shift</kbd> + left/right click to move solids, <kbd>Alt</kbd> + click to apply forces / torques, etc.) keep their default Webots semantics in both modes.
+The other shortcuts (<kbd>Shift</kbd> + left-drag to move solids, <kbd>Alt</kbd> + click to apply forces / torques, and transform handles on selected objects) keep their default Webots semantics in both modes.
 The default value of this preference is **Webots**, so existing users see no change unless they opt in.
+
+#### Navigation Gizmo
+
+A circular X/Y/Z orientation gizmo is displayed in the top-right corner of the 3D window to show the current world axes orientation.
+Click any positive (`X`, `Y`, `Z`) or negative axis handle to align the camera with that axis (clicking again flips to the opposite side), or drag anywhere on the gizmo to orbit the camera.
+Its visibility can be toggled via `View > Optional Rendering > Show Navigation Gizmo`.
 
 ### Moving a Solid Object
 

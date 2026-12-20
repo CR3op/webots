@@ -115,6 +115,7 @@ public:
   void eastView();
   void topView();
   void bottomView();
+  void alignToAxis(const WbVector3 &axis);
   void objectFrontView();
   void objectBackView();
   void objectLeftView();

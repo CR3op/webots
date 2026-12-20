@@ -40,6 +40,7 @@ namespace WbAction {
     ANIMATION,
     TAKE_SCREENSHOT,
     // 3D scene
+    NAVIGATION_GIZMO,
     COORDINATE_SYSTEM,
     BOUNDING_OBJECT,
     CONTACT_POINTS,

@@ -574,6 +574,7 @@ OTHER_SOURCES = \
   WbWrenLensFlare.cpp \
   WbWrenMeshBuffers.cpp \
   WbWrenMotionBlur.cpp \
+  WbWrenNavigationGizmo.cpp \
   WbWrenNoiseMask.cpp \
   WbWrenPicker.cpp \
   WbWrenPostProcessingEffects.cpp \

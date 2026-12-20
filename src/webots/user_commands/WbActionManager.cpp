@@ -252,6 +252,13 @@ void WbActionManager::populateActions() {
 
   // ----- optional rendering -----
   newAction = new QAction(this);
+  newAction->setText(tr("Show Navigation &Gizmo"));
+  newAction->setStatusTip(tr("Show the 3D orientation navigation gizmo in the top-right corner."));
+  newAction->setToolTip(newAction->statusTip());
+  newAction->setCheckable(true);
+  mActions[NAVIGATION_GIZMO] = newAction;
+
+  newAction = new QAction(this);
   newAction->setText(tr("Show &Coordinate System"));
   newAction->setStatusTip(tr("Show coordinate system."));
   newAction->setToolTip(newAction->statusTip());

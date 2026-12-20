@@ -1275,6 +1275,62 @@ void WbViewpoint::bottomView() {
   orbitTo(WbVector3(0, 0, -1), WbRotation(0.5773, 0.5773, 0.5773, -2.0944));
 }
 
+void WbViewpoint::alignToAxis(const WbVector3 &axis) {
+  WbVector3 targetAxis = axis.normalized();
+  if (targetAxis.length2() < 0.5)
+    return;
+
+  // Toggle to the opposite side if already looking straight down this axis (Blender convention).
+  if (mOrientation->value().direction().dot(-targetAxis) > 0.999)
+    targetAxis = -targetAxis;
+
+  const WbVector3 forward = -targetAxis;
+  WbVector3 upHint = WbWorld::instance()->worldInfo()->upVector();
+  if (fabs(forward.dot(upHint)) > 0.99) {
+    if (fabs(forward.z()) > 0.99)
+      upHint = WbVector3(0.0, targetAxis.z() > 0.0 ? 1.0 : -1.0, 0.0);
+    else
+      upHint = WbVector3(0.0, 0.0, targetAxis.y() > 0.0 ? -1.0 : 1.0);
+  }
+
+  const WbVector3 left = upHint.cross(forward).normalized();
+  const WbVector3 up = forward.cross(left).normalized();
+  const WbMatrix3 rotMat(forward.x(), left.x(), up.x(), forward.y(), left.y(), up.y(), forward.z(), left.z(), up.z());
+  WbQuaternion qWorld = rotMat.toQuaternion();
+  qWorld.normalize();
+
+  const WbNode *selectedNode = reinterpret_cast<WbNode *>(WbSelection::instance()->selectedNode());
+  WbBoundingSphere *const boundingSphere = WbNodeUtilities::boundingSphereAncestor(selectedNode);
+  WbVector3 center;
+  if (boundingSphere) {
+    double unused;
+    boundingSphere->computeSphereInGlobalCoordinates(center, unused);
+  }
+  if ((mPosition->value() - center).length() < 1e-6) {
+    mOrientation->setValue(WbRotation(qWorld));
+    WbWorld::instance()->setModified();
+    emit refreshRequired();
+    return;
+  }
+
+  const WbVector3 defaultUpVector(0, 0, 1);
+  const WbVector3 gravityUpVector = -WbWorld::instance()->worldInfo()->gravityUnitVector();
+  WbQuaternion spaceQ;
+  if (gravityUpVector.dot(defaultUpVector) > 0.9999)
+    spaceQ = WbQuaternion();
+  else if (gravityUpVector.dot(defaultUpVector) < -0.9999)
+    spaceQ = WbQuaternion(WbVector3(0, 0, 1), M_PI);
+  else {
+    spaceQ = WbQuaternion(defaultUpVector.cross(gravityUpVector), gravityUpVector.angle(defaultUpVector));
+    spaceQ.normalize();
+  }
+
+  const WbQuaternion invSpace = spaceQ.conjugated();
+  WbQuaternion localOrientation = invSpace * qWorld;
+  localOrientation.normalize();
+  orbitTo(invSpace * targetAxis, WbRotation(localOrientation));
+}
+
 WbAbstractPose *WbViewpoint::computeSelectedObjectPose() {
   WbBaseNode *node = WbSelection::instance()->selectedNode();
   assert(node);
